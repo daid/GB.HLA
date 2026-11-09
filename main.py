@@ -64,6 +64,21 @@ class Section:
         self.asserts: List[Tuple[int, AstNode, str]] = []
         self.load_section_source = None
 
+    def add32(self, node: AstNode) -> None:
+        if node.kind == 'value' and node.token.kind == 'NUMBER':
+            self.data.append(node.token.value & 0xFF)
+            self.data.append((node.token.value >> 8) & 0xFF)
+            self.data.append((node.token.value >> 16) & 0xFF)
+            self.data.append((node.token.value >> 24) & 0xFF)
+        else:
+            self.link[len(self.data)] = (4, node)
+            self.data.append(0)
+            self.data.append(0)
+            self.data.append(0)
+            self.data.append(0)
+        if self.load_section_source:
+            self.load_section_source.add32(node)
+
     def add16(self, node: AstNode) -> None:
         if node.kind == 'value' and node.token.kind == 'NUMBER':
             self.data.append(node.token.value & 0xFF)
@@ -308,6 +323,11 @@ class Assembler:
                     raise AssemblerException(start, "Expression outside of section")
                 for param in self._fetch_parameters(tok):
                     self.__current_section.add16(self._process_expression(param))
+            elif start.isA('ID', 'DL'):
+                if not self.__current_section:
+                    raise AssemblerException(start, "Expression outside of section")
+                for param in self._fetch_parameters(tok):
+                    self.__current_section.add32(self._process_expression(param))
             elif start.isA('ID') and tok.peek().isA('='):
                 tok.pop()
                 params = self._fetch_parameters(tok)
@@ -417,6 +437,13 @@ class Assembler:
                             raise AssemblerException(expr.token, f"Value ({expr.token.value} out of range for 16 bit value")
                         section.data[offset] = expr.token.value & 0xFF
                         section.data[offset+1] = expr.token.value >> 8
+                    elif link_size == 4:
+                        if expr.token.value < 0 or expr.token.value > 0xFFFFFFFF:
+                            raise AssemblerException(expr.token, f"Value ({expr.token.value} out of range for 32 bit value")
+                        section.data[offset] = expr.token.value & 0xFF
+                        section.data[offset+1] = (expr.token.value >> 8) & 0xFF
+                        section.data[offset+2] = (expr.token.value >> 16) & 0xFF
+                        section.data[offset+3] = expr.token.value >> 24
                     else:
                         raise NotImplementedError()
         if link_exception:
