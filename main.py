@@ -62,7 +62,7 @@ class Section:
         self.data = bytearray()
         self.link: Dict[int, Tuple[int, AstNode]] = {}
         self.asserts: List[Tuple[int, AstNode, str]] = []
-        self.load_section_source = None
+        self.load_section_source: Optional[Tuple[Section, int]] = None
 
     def add32(self, node: AstNode) -> None:
         if node.kind == 'value' and node.token.kind == 'NUMBER':
@@ -76,8 +76,6 @@ class Section:
             self.data.append(0)
             self.data.append(0)
             self.data.append(0)
-        if self.load_section_source:
-            self.load_section_source.add32(node)
 
     def add16(self, node: AstNode) -> None:
         if node.kind == 'value' and node.token.kind == 'NUMBER':
@@ -87,8 +85,6 @@ class Section:
             self.link[len(self.data)] = (2, node)
             self.data.append(0)
             self.data.append(0)
-        if self.load_section_source:
-            self.load_section_source.add16(node)
 
     def add8(self, node: AstNode) -> None:
         if node.kind == 'value' and node.token.kind == 'NUMBER':
@@ -100,13 +96,9 @@ class Section:
         else:
             self.link[len(self.data)] = (1, node)
             self.data.append(0)
-        if self.load_section_source:
-            self.load_section_source.add8(node)
 
     def append_data(self, data: bytes):
         self.data += data
-        if self.load_section_source:
-            self.load_section_source.append_data(data)
 
     def __repr__(self) -> str:
         if self.bank is not None:
@@ -353,6 +345,8 @@ class Assembler:
                 self._process_statement(start, tok)
             elif start.isA('}'):
                 if self.__scope_stack and isinstance(self.__scope_stack[-1], Section):
+                    if self.__current_section.load_section_source:
+                        self.__current_section.load_section_source[0].append_data(self.__current_section.data)
                     self.__scope_stack.pop()
                     section_stack = [scope for scope in self.__scope_stack if isinstance(scope, Section)]
                     self.__current_section = section_stack[-1] if section_stack else None
@@ -446,6 +440,10 @@ class Assembler:
                         section.data[offset+3] = expr.token.value >> 24
                     else:
                         raise NotImplementedError()
+        for section in self.__sections:
+            if section.load_section_source:
+                target, offset = section.load_section_source
+                target.data[offset:offset+len(section.data)] = section.data
         if link_exception:
             raise link_exception
         if print_free_space:
@@ -606,7 +604,7 @@ class Assembler:
                 raise AssemblerException(pkey, "A #LOAD section should be inside a #SECTION")
             if self.__current_section.load_section_source:
                 raise AssemblerException(pkey, "Cannot nest a #LOAD section in a #LOAD section")
-            section.load_section_source = self.__current_section
+            section.load_section_source = (self.__current_section, len(self.__current_section.data))
         self.__current_section = section
         self.__scope_stack.append(section)
 
