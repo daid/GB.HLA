@@ -209,9 +209,30 @@ class Assembler:
                 self._add_sdcc_object(self._find_file_in_include_paths(params[0][0]))
             elif start.isA('DIRECTIVE', '#INCCLANG'):
                 params = self._fetch_parameters(tok)
-                if len(params) != 1 or len(params[0]) != 1 or params[0][0].kind != 'STRING':
+                if len(params) < 1 or len(params[0]) != 1 or params[0][0].kind != 'STRING':
                     raise AssemblerException(start, "Syntax error")
-                self._add_clang_object(self._find_file_in_include_paths(params[0][0]))
+                kwargs = {}
+                for param in params[1:]:
+                    pkey, pvalue = self._bracket_param(param)
+                    if pkey.value == 'BANK':
+                        if len(pvalue) == 0:
+                            raise AssemblerException(pkey, "BANK[] requires an argument")
+                        kwargs['code_bank_nr'] = pvalue[0].token.value
+                    elif pkey.value == 'LAYOUT':
+                        if len(pvalue) == 0:
+                            raise AssemblerException(pkey, "LAYOUT[] requires an argument")
+                        kwargs['code_section_type'] = pvalue[0].token.value
+                    elif pkey.value == 'RAM_BANK':
+                        if len(pvalue) == 0:
+                            raise AssemblerException(pkey, "RAM_BANK[] requires an argument")
+                        kwargs['ram_bank_nr'] = pvalue[0].token.value
+                    elif pkey.value == 'RAM_LAYOUT':
+                        if len(pvalue) == 0:
+                            raise AssemblerException(pkey, "RAM_LAYOUT[] requires an argument")
+                        kwargs['ram_section_type'] = pvalue[0].token.value
+                    else:
+                        raise AssemblerException(pkey, "Unknown parameter to #INCCLANG")
+                self._add_clang_object(self._find_file_in_include_paths(params[0][0]), **kwargs)
             elif start.isA('DIRECTIVE', '#LAYOUT'):
                 self._define_layout(start, tok)
             elif start.isA('DIRECTIVE', '#SECTION'):
@@ -995,23 +1016,37 @@ class Assembler:
             for offset, label in area.get_debug_labels():
                 self.__labels[label] = (s, offset)
 
-    def _add_clang_object(self, filename: str) -> None:
+    def _add_clang_object(self, filename: str, code_section_type="ROMX", code_bank_nr=None, ram_section_type="WRAM0", ram_bank_nr=None) -> None:
         import clang
         object_file = clang.ObjectFile(filename)
-        text_section = object_file.section_by_name[".text"]
-        rodata_section = object_file.section_by_name[".rodata"]
-        s = self._create_section(Token("ID", "ROMX", -1, ""), Token("STRING", filename, -1, ""), -1, None)
-        s.data = bytearray(text_section.data + rodata_section.data)
+        text_section = object_file.section_by_name.get(".text")
+        rodata_section = object_file.section_by_name.get(".rodata")
+        data_section = object_file.section_by_name.get(".data")
+        bss_section = object_file.section_by_name.get(".bss")
+
+        if data_section:
+            print("Warning: clang object imported with data initialization, but data initialization is not supported")
+        
+        code_section = self._create_section(Token("ID", code_section_type, -1, ""), Token("STRING", filename + ".text", -1, ""), -1, code_bank_nr)
+        code_section.data = bytearray(text_section.data + (rodata_section.data if rodata_section else b''))
+        ram_section = self._create_section(Token("ID", ram_section_type, -1, ""), Token("STRING", filename + ".data", -1, ""), -1, ram_bank_nr)
+        ram_section.data = bytearray((data_section.data if data_section else b'') + (bss_section.data if bss_section else b''))
         for symbol_name, offset in text_section.symbols:
             assert symbol_name not in self.__labels
-            self.__labels[symbol_name] = (s, offset)
-        for symbol_name, offset in rodata_section.symbols:
+            self.__labels[symbol_name] = (code_section, offset)
+        for symbol_name, offset in rodata_section.symbols if rodata_section else []:
             assert symbol_name not in self.__labels
-            self.__labels[symbol_name] = (s, offset + len(text_section.data))
+            self.__labels[symbol_name] = (code_section, offset + len(text_section.data))
+        for symbol_name, offset in data_section.symbols if data_section else []:
+            assert symbol_name not in self.__labels
+            self.__labels[symbol_name] = (ram_section, offset)
+        for symbol_name, offset in bss_section.symbols if bss_section else []:
+            assert symbol_name not in self.__labels
+            self.__labels[symbol_name] = (ram_section, offset + (len(data_section.data) if data_section else 0))
         for patch in text_section.reloc:
-            s.link[patch.offset] = (patch.get_link_type(), patch.get_ast())
-        for patch in rodata_section.reloc:
-            s.link[patch.offset + len(text_section.data)] = (patch.get_link_type(), patch.get_ast())
+            code_section.link[patch.offset] = (patch.get_link_type(), patch.get_ast())
+        for patch in rodata_section.reloc if rodata_section else []:
+            code_section.link[patch.offset + len(text_section.data)] = (patch.get_link_type(), patch.get_ast())
 
 
 def main():

@@ -28,9 +28,7 @@ class Patch:
 
     def get_link_type(self):
         match self.info:
-            case 4:  # R_Z80_ADDR16_LO
-                return 1
-            case 16: # R_Z80_IMM16
+            case 4:  # R_Z80_16
                 return 2
         raise RuntimeError(f"Unknown clang link info: {self.info}")
     
@@ -46,7 +44,7 @@ class Patch:
             node = AstNode("value", Token("ID", self.target, line_no, token_filename), None, None)
         if self.target_offset:
             node = AstNode("+", Token("OP", "+", line_no, token_filename), node, AstNode("value", Token("NUMBER", self.target_offset, line_no, token_filename), None, None))
-        if self.info == 4:
+        if self.info == 7: # R_Z80_BYTE0
             node = AstNode("&", Token("OP", "&", line_no, token_filename), node, AstNode("value", Token("NUMBER", 0xFF, line_no, token_filename), None, None))
         return node
 
@@ -64,7 +62,7 @@ class ObjectFile:
         f.read(7) # padding
         elf_type, elf_machine = struct.unpack("<HH", f.read(4))
         assert elf_type == 1, "ELF object file not a relocatable file"
-        assert elf_machine == 8080, "ELF machine not 8080, not targeting sm83?"
+        assert elf_machine == 220, f"ELF machine not 8080, not targeting sm83? ({elf_machine})"
 
         elf_version, elf_entry, elf_phoff, elf_shoff, elf_flags = struct.unpack("<IIIII", f.read(20))
         assert elf_version == 1
@@ -98,7 +96,7 @@ class ObjectFile:
                     sym = info >> 8
                     info &= 0xFF # https://github.com/llvm-z80/llvm-z80/blob/main/llvm/include/llvm/BinaryFormat/ELFRelocs/Z80.def#L12
                     target.reloc.append(Patch(offset, symbol_table[sym], addend, info))
-                    print(f"{section.name=} {offset=} {info=} {symbol_table[sym]=} {addend=}")
+                    # print(f"{section.name=} {offset=} {info=} {symbol_table[sym]=} {addend=}")
 
 
 
