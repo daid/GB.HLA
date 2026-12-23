@@ -81,12 +81,14 @@ class ObjectFile:
             self.section_by_name[section.name] = section
         
         for off in range(0, len(self.section_by_name[".symtab"].data), 16):
-            name, value, size, info, other, shndx = struct.unpack("<IIIBBH", self.section_by_name[".symtab"].data[off:off+16])
-            name = self.stringtable.get_string(name)
+            name_idx, value, size, info, other, shndx = struct.unpack("<IIIBBH", self.section_by_name[".symtab"].data[off:off+16])
+            name = self.stringtable.get_string(name_idx)
+            if not name:
+                name = f"__empty_symbol_{off}"
             symbol_table.append(name)
             if 0 < shndx < 0xFFF0:
                 sections[shndx].symbols.append((name, value))
-                # print(f"{sections[shndx].name=} {name=} {value=} {size=} {info=} {other=} {shndx=:x}")
+                # print(f"{sections[shndx].name=} {name_idx=}:{name=} {value=} {size=} {info=} {other=} {shndx=:x}")
         
         for section in sections:
             if section._type == 4:  # rel table
@@ -96,7 +98,7 @@ class ObjectFile:
                     sym = info >> 8
                     info &= 0xFF # https://github.com/llvm-z80/llvm-z80/blob/main/llvm/include/llvm/BinaryFormat/ELFRelocs/Z80.def#L12
                     target.reloc.append(Patch(offset, symbol_table[sym], addend, info))
-                    # print(f"{section.name=} {offset=} {info=} {symbol_table[sym]=} {addend=}")
+                    # print(f"{section.name=} {offset=:x} {info=} {sym=}:{symbol_table[sym]=} {addend=}")
 
 
 

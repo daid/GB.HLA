@@ -1032,16 +1032,16 @@ class Assembler:
         ram_section = self._create_section(Token("ID", ram_section_type, -1, ""), Token("STRING", filename + ".data", -1, ""), -1, ram_bank_nr)
         ram_section.data = bytearray((data_section.data if data_section else b'') + (bss_section.data if bss_section else b''))
         for symbol_name, offset in text_section.symbols:
-            assert symbol_name not in self.__labels
+            assert symbol_name not in self.__labels, f"duplicate symbol: {symbol_name}"
             self.__labels[symbol_name] = (code_section, offset)
         for symbol_name, offset in rodata_section.symbols if rodata_section else []:
-            assert symbol_name not in self.__labels
+            assert symbol_name not in self.__labels, f"duplicate symbol: {symbol_name}"
             self.__labels[symbol_name] = (code_section, offset + len(text_section.data))
         for symbol_name, offset in data_section.symbols if data_section else []:
-            assert symbol_name not in self.__labels
+            assert symbol_name not in self.__labels, f"duplicate symbol: {symbol_name}"
             self.__labels[symbol_name] = (ram_section, offset)
         for symbol_name, offset in bss_section.symbols if bss_section else []:
-            assert symbol_name not in self.__labels
+            assert symbol_name not in self.__labels, f"duplicate symbol: {symbol_name}"
             self.__labels[symbol_name] = (ram_section, offset + (len(data_section.data) if data_section else 0))
         for patch in text_section.reloc:
             code_section.link[patch.offset] = (patch.get_link_type(), patch.get_ast())
