@@ -79,12 +79,18 @@ class ObjectFile:
         for section in sections:
             section.name = self.stringtable.get_string(section._name)
             self.section_by_name[section.name] = section
-        
+
+        local_symbol_prefix = f"#local_{filename.replace("/", "_")}"        
         for off in range(0, len(self.section_by_name[".symtab"].data), 16):
             name_idx, value, size, info, other, shndx = struct.unpack("<IIIBBH", self.section_by_name[".symtab"].data[off:off+16])
             name = self.stringtable.get_string(name_idx)
-            if not name:
-                name = f"__empty_symbol_{off}"
+            match (info >> 4):
+                case 0: # Local symbol
+                    name = f"{local_symbol_prefix}_{name}"
+                case 1:
+                    pass
+                case _:
+                    print(f"Warning unknown ELF symbol bind: {info>>4}")
             symbol_table.append(name)
             if 0 < shndx < 0xFFF0:
                 sections[shndx].symbols.append((name, value))
